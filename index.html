@@ -1,4 +1,5 @@
 
+
 <!DOCTYPE html>
 <html>
 <head>
@@ -37,6 +38,10 @@ button:hover{background:#cbb99f}
 <button onclick="setMode('move')">Move Furniture</button>
 <button onclick="setMode('rotate')">Rotate Furniture</button>
 <button onclick="setMode('select')">Select Objects</button>
+
+<div class="section">SAVE YOUR DESIGN</div>
+<button onclick="saveLayout()">Save Layout</button>
+<button onclick="loadLayout()">Load Saved Layout</button>
 
 <div class="section">CHAIR DESIGN</div>
 <button onclick="chairColor('#B85C50')">Red Chair</button>
@@ -290,170 +295,348 @@ const chair = document.querySelector("#chair");
 const plant = document.querySelector("#plant");
 const statusText = document.querySelector("#status");
 
+const STORAGE_KEY = "modernLivingRoomDesign";
+
 let mode = "move";
 let selected = null;
 let dragging = false;
 let previousX = 0;
+
 let originalPositions = new Map();
 let originalRotations = new Map();
+
+let ambientIntensity = 0.8;
+let defaultWallColor = "#D8CBB8";
+let defaultChairColor = "#B85C50";
 
 function setMode(value) {
  mode = value;
  selected = null;
+
  const names = {
-  move:"Move Furniture",
-  rotate:"Rotate Furniture",
-  select:"Select Objects"
+  move: "Move Furniture",
+  rotate: "Rotate Furniture",
+  select: "Select Objects"
  };
+
  statusText.textContent = "Mode: " + names[value];
 }
 
 function chairColor(color) {
- document.querySelectorAll(".chairColor").forEach(part=>{
-  part.setAttribute("color",color);
+ document.querySelectorAll(".chairColor").forEach(part => {
+  part.setAttribute("color", color);
  });
+
+ saveLayout();
 }
 
 function moveChair(x) {
- chair.setAttribute("position",`${x} 0 -0.8`);
+ chair.setAttribute("position", `${x} 0 -0.8`);
+ saveLayout();
 }
 
 function wallColor(color) {
- document.querySelector("#backWall").setAttribute("color",color);
- document.querySelectorAll(".a-box").forEach(box=>{
-  if(box.id==="backWall") box.setAttribute("color",color);
- });
+ document.querySelector("#backWall").setAttribute("color", color);
+ saveLayout();
 }
 
 function lightLevel(value) {
- document.querySelectorAll("[light]").forEach(light=>{
-  const data=light.getAttribute("light");
-  if(data.type==="ambient") light.setAttribute("light","intensity",value);
+ ambientIntensity = value;
+
+ document.querySelectorAll("[light]").forEach(light => {
+  const data = light.getAttribute("light");
+
+  if (data && data.type === "ambient") {
+   light.setAttribute("light", "intensity", value);
+  }
  });
+
+ saveLayout();
 }
 
 function togglePlant() {
- plant.object3D.visible=!plant.object3D.visible;
+ plant.object3D.visible = !plant.object3D.visible;
+ saveLayout();
 }
 
 function toggleDecor() {
- document.querySelectorAll('[data-name="Vase"],[data-name="Books"]')
- .forEach(item=>item.object3D.visible=!item.object3D.visible);
-}
-
-// Save original furniture positions and rotations
-scene.addEventListener("loaded",()=>{
- document.querySelectorAll(".movable").forEach(item=>{
-  originalPositions.set(item,item.getAttribute("position"));
-  originalRotations.set(item,item.getAttribute("rotation"));
+ document.querySelectorAll(
+  '[data-name="Vase"],[data-name="Books"]'
+ ).forEach(item => {
+  item.object3D.visible = !item.object3D.visible;
  });
 
- const canvas=scene.canvas;
- const raycaster=new THREE.Raycaster();
- const mouse=new THREE.Vector2();
- const floorPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
- const hitPoint=new THREE.Vector3();
- const cameraObject=document.querySelector("#view").getObject3D("camera");
+ saveLayout();
+}
 
- function getObject(event) {
-  const rect=canvas.getBoundingClientRect();
-  mouse.x=((event.clientX-rect.left)/rect.width)*2-1;
-  mouse.y=-((event.clientY-rect.top)/rect.height)*2+1;
-  raycaster.setFromCamera(mouse,cameraObject);
-  const hits=raycaster.intersectObjects(
-   scene.object3D.children,true
-  );
-  for(const hit of hits) {
-   let node=hit.object;
-   while(node && node!==scene.object3D) {
-    const element=node.el;
-    if(element && element.classList.contains("movable")) {
-     return element;
+// SAVE THE COMPLETE ROOM DESIGN
+function saveLayout() {
+ const data = {
+  furniture: {},
+  chairColor: chair.querySelector(".chairColor").getAttribute("color"),
+  wallColor: document.querySelector("#backWall").getAttribute("color"),
+  ambientIntensity: ambientIntensity
+ };
+
+ document.querySelectorAll(".movable").forEach(item => {
+  const key = item.id || item.dataset.name;
+
+  data.furniture[key] = {
+   position: item.getAttribute("position"),
+   rotation: item.getAttribute("rotation"),
+   visible: item.object3D.visible
+  };
+ });
+
+ localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+
+ statusText.textContent = "Your design has been saved!";
+}
+
+// LOAD THE LAST SAVED DESIGN
+function loadLayout() {
+ const saved = localStorage.getItem(STORAGE_KEY);
+
+ if (!saved) {
+  statusText.textContent = "No saved design found. Default room loaded.";
+  return;
+ }
+
+ try {
+  const data = JSON.parse(saved);
+
+  document.querySelectorAll(".movable").forEach(item => {
+   const key = item.id || item.dataset.name;
+   const savedItem = data.furniture[key];
+
+   if (savedItem) {
+    item.setAttribute("position", savedItem.position);
+    item.setAttribute("rotation", savedItem.rotation);
+    item.object3D.visible = savedItem.visible;
+   }
+  });
+
+  if (data.chairColor) {
+   document.querySelectorAll(".chairColor").forEach(part => {
+    part.setAttribute("color", data.chairColor);
+   });
+  }
+
+  if (data.wallColor) {
+   document.querySelector("#backWall").setAttribute("color", data.wallColor);
+  }
+
+  if (data.ambientIntensity !== undefined) {
+   ambientIntensity = data.ambientIntensity;
+
+   document.querySelectorAll("[light]").forEach(light => {
+    const lightData = light.getAttribute("light");
+
+    if (lightData && lightData.type === "ambient") {
+     light.setAttribute("light", "intensity", ambientIntensity);
     }
-    node=node.parent;
-   }
+   });
   }
-  return null;
+
+  statusText.textContent = "Your saved design has been loaded!";
+ } catch (error) {
+  statusText.textContent = "Could not load saved design.";
  }
-
- canvas.addEventListener("pointerdown",event=>{
-  if(event.pointerType==="touch") return;
-  const item=getObject(event);
-  if(!item) return;
-
-  selected=item;
-  dragging=true;
-  previousX=event.clientX;
-  canvas.setPointerCapture(event.pointerId);
-  statusText.textContent="Selected: "+(item.dataset.name||"Object");
-  event.preventDefault();
- });
-
- canvas.addEventListener("pointermove",event=>{
-  if(!dragging || !selected) return;
-
-  if(mode==="rotate") {
-   const difference=event.clientX-previousX;
-   const rotation=selected.getAttribute("rotation");
-   rotation.y+=difference*.7;
-   selected.setAttribute("rotation",rotation);
-  }
-
-  if(mode==="move") {
-   const rect=canvas.getBoundingClientRect();
-   mouse.x=((event.clientX-rect.left)/rect.width)*2-1;
-   mouse.y=-((event.clientY-rect.top)/rect.height)*2+1;
-   raycaster.setFromCamera(mouse,cameraObject);
-
-   if(raycaster.ray.intersectPlane(floorPlane,hitPoint)) {
-    const current=selected.object3D.position;
-    const newWorld=new THREE.Vector3(hitPoint.x,current.y,hitPoint.z);
-    selected.object3D.parent.worldToLocal(newWorld);
-    selected.object3D.position.x=newWorld.x;
-    selected.object3D.position.z=newWorld.z;
-   }
-  }
-
-  previousX=event.clientX;
-  event.preventDefault();
- });
-
- function stopDrag() {
-  dragging=false;
-  selected=null;
- }
- canvas.addEventListener("pointerup",stopDrag);
- canvas.addEventListener("pointercancel",stopDrag);
- canvas.addEventListener("lostpointercapture",stopDrag);
-});
-
-function resetRoom() {
- document.querySelectorAll(".movable").forEach(item=>{
-  const pos=originalPositions.get(item);
-  const rot=originalRotations.get(item);
-  if(pos) item.setAttribute("position",pos);
-  if(rot) item.setAttribute("rotation",rot);
-  item.object3D.visible=true;
- });
- chairColor("#B85C50");
- wallColor("#D8CBB8");
- lightLevel(.8);
- statusText.textContent="Room Reset";
 }
 
+// RESET THE ROOM TO ITS ORIGINAL DESIGN
+function resetRoom() {
+ const confirmed = confirm("Reset the room to its original design?");
+
+ if (!confirmed) return;
+
+ localStorage.removeItem(STORAGE_KEY);
+
+ document.querySelectorAll(".movable").forEach(item => {
+  const position = originalPositions.get(item);
+  const rotation = originalRotations.get(item);
+
+  if (position) item.setAttribute("position", position);
+  if (rotation) item.setAttribute("rotation", rotation);
+
+  item.object3D.visible = true;
+ });
+
+ document.querySelectorAll(".chairColor").forEach(part => {
+  part.setAttribute("color", defaultChairColor);
+ });
+
+ document.querySelector("#backWall").setAttribute("color", defaultWallColor);
+
+ ambientIntensity = 0.8;
+
+ document.querySelectorAll("[light]").forEach(light => {
+  const data = light.getAttribute("light");
+
+  if (data && data.type === "ambient") {
+   light.setAttribute("light", "intensity", ambientIntensity);
+  }
+ });
+
+ statusText.textContent = "Room Reset";
+}
+
+// VR CONTROLS
 function enterVR() {
- if(scene.enterVR) {
+ if (scene.enterVR) {
   scene.enterVR();
-  statusText.textContent="VR mode requested";
+  statusText.textContent = "VR mode requested";
  } else {
-  statusText.textContent="VR is not supported in this browser";
+  statusText.textContent = "VR is not supported in this browser";
  }
 }
 
 function exitVR() {
- if(scene.exitVR) scene.exitVR();
- statusText.textContent="Normal View";
+ if (scene.exitVR) {
+  scene.exitVR();
+ }
+
+ statusText.textContent = "Normal View";
 }
+
+// FURNITURE MOVEMENT AND ROTATION
+scene.addEventListener("loaded", () => {
+
+ // Store the original furniture positions
+ document.querySelectorAll(".movable").forEach(item => {
+  originalPositions.set(item, {...item.getAttribute("position")});
+  originalRotations.set(item, {...item.getAttribute("rotation")});
+ });
+
+ // Restore the last saved design when the room opens
+ loadLayout();
+
+ const canvas = scene.canvas;
+ const raycaster = new THREE.Raycaster();
+ const mouse = new THREE.Vector2();
+ const floorPlane = new THREE.Plane(
+  new THREE.Vector3(0, 1, 0), 0
+ );
+ const hitPoint = new THREE.Vector3();
+
+ const cameraObject = document.querySelector("#view")
+  .getObject3D("camera");
+
+ function getObject(event) {
+  const rect = canvas.getBoundingClientRect();
+
+  mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+  raycaster.setFromCamera(mouse, cameraObject);
+
+  const hits = raycaster.intersectObjects(
+   scene.object3D.children, true
+  );
+
+  for (const hit of hits) {
+   let node = hit.object;
+
+   while (node && node !== scene.object3D) {
+    const element = node.el;
+
+    if (element && element.classList &&
+        element.classList.contains("movable")) {
+     return element;
+    }
+
+    node = node.parent;
+   }
+  }
+
+  return null;
+ }
+
+ canvas.addEventListener("pointerdown", event => {
+  if (event.pointerType === "touch") return;
+
+  const item = getObject(event);
+
+  if (!item) return;
+
+  selected = item;
+
+  if (mode === "select") {
+   statusText.textContent =
+    "Selected: " + (item.dataset.name || "Object");
+   selected = null;
+   return;
+  }
+
+  dragging = true;
+  previousX = event.clientX;
+
+  canvas.setPointerCapture(event.pointerId);
+
+  statusText.textContent =
+   "Editing: " + (item.dataset.name || "Object");
+
+  event.preventDefault();
+ });
+
+ canvas.addEventListener("pointermove", event => {
+  if (!dragging || !selected) return;
+
+  if (mode === "rotate") {
+   const difference = event.clientX - previousX;
+
+   const rotation = {...selected.getAttribute("rotation")};
+   rotation.y += difference * 0.7;
+
+   selected.setAttribute("rotation", rotation);
+  }
+
+  if (mode === "move") {
+   const rect = canvas.getBoundingClientRect();
+
+   mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+   mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+   raycaster.setFromCamera(mouse, cameraObject);
+
+   if (raycaster.ray.intersectPlane(floorPlane, hitPoint)) {
+    const current = selected.object3D.position;
+
+    const newWorld = new THREE.Vector3(
+     hitPoint.x,
+     current.y,
+     hitPoint.z
+    );
+
+    selected.object3D.parent.worldToLocal(newWorld);
+
+    selected.setAttribute("position", {
+     x: newWorld.x,
+     y: current.y,
+     z: newWorld.z
+    });
+   }
+  }
+
+  previousX = event.clientX;
+  event.preventDefault();
+ });
+
+ function stopDrag() {
+  if (dragging) {
+   saveLayout();
+  }
+
+  dragging = false;
+  selected = null;
+ }
+
+ canvas.addEventListener("pointerup", stopDrag);
+ canvas.addEventListener("pointercancel", stopDrag);
+ canvas.addEventListener("lostpointercapture", stopDrag);
+});
+
+setMode("move");
 </script>
 
 </body>
